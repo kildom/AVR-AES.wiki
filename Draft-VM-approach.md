@@ -1,5 +1,244 @@
+Some Program:
 ```
 
+
+/* Copyrights
+
+    XORCOL  0 @AUX > 0 @KEY // TODO: XORCOL and COPYCOL param sometimes reffers to index sometimes to column number.
+    XORCOL  0 @KEY > 1 @KEY // Should be column number to support keys longer than 128 bits
+
+*/
+--------------------------------
+
+ROWSUB:
+    ROTSUB 0 @ST, 4
+    ROTSUB 1 @ST, 4
+    ROT    1 @ST, 4
+    ROTSUB 14 @ST, -4
+    ROT    14 @ST, -4
+    ROTSUB 15 @ST, -4
+    RET
+
+MIXONECOL:
+    COPYCOL 0 @PTR > 0 @AUX
+    CALL    4, POLY
+    SETPTR  4 @PTR
+    RET
+
+POLY:
+    ACCMUL 2, 0 @AUX > 0 @PTR
+    ACCMUL 3, 1 @AUX > 0 @PTR
+    ACCMUL 1, 2 @AUX > 0 @PTR
+    ACCMUL 1, 3 @AUX > 0 @PTR
+    ROT    0 @PTR, 1  // or 3 @PTR, -1
+    ROT    0 @AUX, 1  // or 3 @AUX, -1
+    RET
+
+ADDKEY:
+    XORCOL 0 @KEY > 0 @ST
+    XORCOL 1 @KEY > 1 @ST
+    XORCOL 2 @KEY > 2 @ST
+    XORCOL 3 @KEY > 3 @ST
+    RET
+    
+INCKEY:
+    COPYCOL 12 @KEY > 0 @AUX
+    ROTSUB  0 @AUX, 1
+    ACCMUL  2, 4 @AUX > 0 @AUX
+    XORCOL  0 @AUX > 0 @KEY
+    XORCOL  0 @KEY > 1 @KEY
+    XORCOL  1 @KEY > 2 @KEY
+    XORCOL  2 @KEY > 3 @KEY
+    XORCOL  0 @AUX > 0 @AUX
+    ACCMUL  2, 4 @AUX > 3 @AUX
+    ROT     1 @AUX, 1
+    RET
+
+#if AES_CIPHER
+
+ROUND:
+    CALL   ROWSUB
+    SETPTR 0 @ST
+    CALL   4, MIXONECOL
+    CALL   ADDKEY
+    CALL   INCKEY
+    RET
+
+CIPHER:
+    CALL ADDKEY
+    CALL INCKEY
+    CALL 9, ROUND
+    CALL ROWSUB
+    CALL ADDKEY
+    RET
+
+#if AES_256
+
+ADDKEY_HI:
+    XORCOL 4 @KEY > 0 @ST
+    XORCOL 5 @KEY > 1 @ST
+    XORCOL 6 @KEY > 2 @ST
+    XORCOL 7 @KEY > 3 @ST
+    RET
+
+ROUND256:
+    CALL   ROWSUB
+    SETPTR 0 @ST
+    CALL   4, MIXONECOL
+    CALL   ADDKEY_HI
+    CALL   INCKEY
+    CALL   ROWSUB
+    SETPTR 0 @ST
+    CALL   4, MIXONECOL
+    CALL   ADDKEY
+    RET
+
+CIPHER256:
+    CALL   ADDKEY
+    CALL   8, ROUND256
+    CALL   ROWSUB // ...
+    RET
+
+#endif
+
+REWIND:
+    CALL 10, INV_INCKEY
+    RET
+
+#endif // AES_CIPHER
+
+
+```
+
+Compiler for Node.js
+```
+
+
+const fs = require('fs');
+
+let code = fs.readFileSync('code.aesasm', 'UTF-8');
+let output;
+
+[output, code] = code.split('--------------------------------');
+output = output.replace('\r', '').trim() + '\n\n';
+code = code.trim();
+
+code = code.split(/\r?\n/);
+let part = { header: [], body: [], size: 0 };
+let parts = [part];
+let addresses = [];
+
+let lineNumber = 0;
+for (let line of code) {
+    let m;
+    lineNumber++;
+    line = line.trim();
+
+    if (line == '') {
+        continue;
+    } else if (line.startsWith('#')) {
+        if (part.body.length > 0) {
+            part = { header: [], body: [], size: 0 };
+            parts.push(part);
+        }
+        part.header.push(line);
+        continue;
+    }
+
+    let pos = line.indexOf('//');
+    let comment = '';
+    if (pos >= 0) {
+        comment = ' /* ' + line.substr(pos + 2).trim() + ' */';
+        line = line.substring(0, pos).trim();
+    }
+
+    if (line == '') {
+        throw Error('Not implemented');
+    } else if ((m = line.match(/^([A-Z_]+):$/i))) {
+        if (parts.length > 1)
+            addresses.push(`#define ADDR_${m[1]} (PART_${parts.length - 1}_OFFSET + ${part.size})`);
+        else
+            addresses.push(`#define ADDR_${m[1]} ${part.size}`);
+        part.body.push(`    /* ${m[1]}: */${comment}`);
+        continue;
+    } else if ((m = line.match(/^CALL +([0-9]+) *, *([A-Z_]+)$/i))) {
+        instr = `    INSTR_CALL(${m[1]}, ADDR_${m[2]})`;
+    } else if ((m = line.match(/^CALL +([A-Z_]+)$/i))) {
+        instr = `    INSTR_CALL(1, ADDR_${m[1]})`;
+    } else if ((m = line.match(/^ROTSUB +([0-9]+) +@(ST|KEY|AUX|PTR) *, *([0-9-]+)$/i))) {
+        instr = `    INSTR_ROTSUB(1, ${m[1]}, SPACE_${m[2]}, ${m[3]})`;
+    } else if ((m = line.match(/^ROT +([0-9]+) +@(ST|KEY|AUX|PTR) *, *([0-9-]+)$/i))) {
+        instr = `    INSTR_ROTSUB(0, ${m[1]}, SPACE_${m[2]}, ${m[3]})`;
+    } else if ((m = line.match(/^RET$/i))) {
+        instr = `    INSTR_RET()`;
+    } else if ((m = line.match(/^SETPTR +([0-9]+) +@(ST|KEY|AUX|PTR)$/i))) {
+        instr = `    INSTR_SETPTR(${m[1]}, SPACE_${m[2]})`;
+    } else if ((m = line.match(/^COPYCOL +([0-9]+) +@(ST|KEY|AUX|PTR) +> +([0-9]+) +@(ST|KEY|AUX|PTR)$/i))) {
+        instr = `    INSTR_COPYCOL(0, ${m[1]}, SPACE_${m[2]}, ${m[3]}, SPACE_${m[4]})`;
+    } else if ((m = line.match(/^XORCOL +([0-9]+) +@(ST|KEY|AUX|PTR) +> +([0-9]+) +@(ST|KEY|AUX|PTR)$/i))) {
+        instr = `    INSTR_COPYCOL(1, ${m[1]}, SPACE_${m[2]}, ${m[3]}, SPACE_${m[4]})`;
+    } else if ((m = line.match(/^ACCMUL +([0-9]+) *, *([0-9]+) +@(ST|KEY|AUX|PTR) +> +([0-9]+) +@(ST|KEY|AUX|PTR)$/i))) {
+        instr = `    INSTR_ACCMUL(${m[1]}, ${m[2]}, SPACE_${m[3]}, ${m[4]}, SPACE_${m[5]})`;
+    } else {
+        console.log(JSON.stringify(parts, null, 4));
+        console.log(JSON.stringify(addresses, null, 4));
+        throw Error(`Syntax error on line ${lineNumber}: "${line}"`);
+    }
+    part.body.push(instr + comment);
+    part.size++;
+}
+
+output += '\n/********** Instructions separated by preprocessor **********/\n\n';
+
+let filledParts = part.body.length > 0 ? parts.length : parts.length - 1;
+
+for (let i = 0; i < parts.length; i++) {
+    let part = parts[i];
+    output += part.header.reduce((s, v) => s + `${v}\n`, '');
+    if (part.body.length) {
+        output += `#define PART_${i} \\\n${part.body.join(' \\\n')}\n`;
+        output += `#define PART_${i}_SIZE ${part.size}\n`;
+    }
+}
+
+output += '\n/********** Define undefined parts as empty **********/\n\n';
+
+for (let i = 0; i < filledParts; i++) {
+    let part = parts[i];
+    output += `#ifndef PART_${i}\n`;
+    output += `#define PART_${i}\n`;
+    output += `#define PART_${i}_SIZE 0\n`;
+    output += `#endif\n`;
+}
+
+output += '\n/********** Calculation of address offset of each part **********/\n\n';
+
+output += `#define PART_1_OFFSET PART_0_SIZE\n`;
+for (let i = 2; i < filledParts; i++) {
+    output += `#define PART_${i}_OFFSET PART_${i - 1}_OFFSET + PART_${i - 1}_SIZE\n`;
+}
+output += `#define BODY_SIZE PART_${filledParts - 1}_OFFSET + PART_${filledParts - 1}_SIZE\n`;
+
+output += '\n/********** Addresses of each bytecode symbol **********/\n\n';
+
+output += addresses.join('\n') + '\n';
+
+output += '\n/********** Body of program for VM **********/\n\n';
+
+output += '#define BODY \\\n';
+for (let i = 0; i < filledParts - 1; i++) {
+    output += `    PART_${i} \\\n`;
+}
+output += `    PART_${filledParts - 1}\n`;
+
+output += '\n/********** End of VM program **********/\n\n';
+
+fs.writeFileSync('code.inc', output);
+
+```
+
+VM draft:
+```
 #define INSTR 0x23
 
 const uint8_t program = {
@@ -33,75 +272,13 @@ void setptr(uint8_t* src, uint8_t* dst, uint8_t opt, uint8_t srcIndex, uint8_t d
 
 /*
 
-ROWSUB:
-    ROTSUB 0 @ST, 4
-    ROTSUB 1 @ST, 4
-    ROT    1 @ST, 4
-    ROTSUB 14 @ST, -4
-    ROT    14 @ST, -4
-    ROTSUB 15@ST, -4
-    RET
-
-MIXCOLS:
-    SETPTR 0 @ST
-    CALL   4, MIXONECOL
-    RET
-
-MIXONECOL:
-    COPYCOL 0 @PTR > 0 @AUX
-    CALL    4, POLY
-    SETPTR  4 @PTR
-    RET
-
-POLY:
-    ACCMUL 2, 0 @AUX > 0 @PTR
-    ACCMUL 3, 1 @AUX > 0 @PTR
-    ACCMUL 1, 2 @AUX > 0 @PTR
-    ACCMUL 1, 3 @AUX > 0 @PTR
-    ROT    0 @PTR, 1  // or 3 @PTR, -1
-    ROT    0 @AUX, 1  // or 3 @AUX, -1
-    RET
-
-ADDKEY:
-    XORCOL 0 @KEY > 0 @ST
-    XORCOL 4 @KEY > 4 @ST
-    XORCOL 8 @KEY > 8 @ST
-    XORCOL 12 @KEY > 12 @ST
-    RET
-
-INCADDKEY:
-    CALL    1, ADDKEY
-    COPYCOL 12 @KEY, 0 @AUX
-    ROTSUB  0 @AUX, 1
-    ACCMUL  2, 4 @AUX > 0 @AUX
-    XORCOL  0 @AUX > 0 @KEY
-    XORCOL  0 @KEY > 1 @KEY
-    XORCOL  1 @KEY > 2 @KEY
-    XORCOL  2 @KEY > 3 @KEY
-    XORCOL  0 @AUX > 0 @AUX
-    ACCMUL  2, 4 @AUX > 3 @AUX
-    ROT     1 @AUX, 1
-    RET
-
-ROUND:
-    CALL 1, ROWSUB
-    CALL 1, MIXCOLS
-    CALL 1, INCADDKEY
-    RET
-
-CIPHER:
-    CALL 1, INCADDKEY
-    CALL 9, ROUND
-    CALL 1, ROWSUB
-    CALL 1, ADDKEY
-    RET
-
 VM_STATE:
     0 1 aes state ptr
     2 3 aes key ptr
     4 5 aux ptr
     6 7 ptr ptr
     8...AUX
+    TODO: SBOX ptr to support both SBOX and InvSBOX
  */
 
 void call(uint8_t* src, uint8_t* dst, uint8_t opt, uint8_t srcIndex, uint8_t dstIndex)
