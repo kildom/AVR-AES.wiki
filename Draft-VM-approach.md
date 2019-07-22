@@ -108,7 +108,7 @@ void call(uint8_t* src, uint8_t* dst, uint8_t opt, uint8_t srcIndex, uint8_t dst
 {
     // assumtion src == aux
     uint8_t* state = src - AUX_OFFSET;
-    uint8_t addr = (opt & 0x7) | (dstIndex << 3);
+    uint8_t addr = ((opt & 0x7) << 1) | (dstIndex << 4);
     while (srcIndex)
     {
         vm_internal(state, addr);
