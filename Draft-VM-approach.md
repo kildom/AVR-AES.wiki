@@ -316,3 +316,154 @@ void vm_internal(uint8_t** vm_state, uint8_t pc)
     }
 }
 ```
+
+The same approach for block modes:
+```
+/*
+
+ECB_ENC:
+    COPY plain > cipher
+    AES cipher
+
+ECB_DEC:
+    COPY cipher > plain
+    INVAES plain
+
+CBC_ENC:
+    XOR plain > iv
+    AES iv
+    COPY iv > cipher
+
+CFB_ENC:
+    AES iv
+    RESUME_POINT
+    XOR plain > iv
+    COPY iv > cipher
+
+CFB_DEC:
+    AES iv
+    RESUME_POINT
+    XOR cipher > iv
+    COPY iv > plain
+
+OFB_ENC:
+    AES iv
+    RESUME_POINT
+    COPY iv > cipher
+    XOR plain > cipher
+
+OFB_DEC:
+    AES iv
+    RESUME_POINT
+    COPY iv > plain
+    XOR cipher > plain
+
+CTR_ENC:
+    COPY iv > temp
+    INC iv
+    AES temp
+    RESUME_POINT
+    COPY temp > cipher
+    XOR plain > cipher
+
+CTR_ENC_NO_RESUME:
+    COPY iv > cipher
+    INC iv
+    AES cipher
+    XOR plain > cipher
+
+SPACES:
+    plain
+    cipher
+    iv
+    temp
+
+OPERATIONS:
+    full:
+        AES
+        INVAES
+        INC
+    partial:
+        COPY - copy full or partial
+        XOR - xor full or partial
+
+|   4   | 2 | 2 |
+| instr | S | D |
+*/
+
+void instr_aes(uint8_t* dst, uint8_t* src, uint8_t* key, uint8_t length)
+{
+    aes_encrypt(dst, key);
+    aes_key_rewind(key);
+}
+
+void instr_invaes(uint8_t* dst, uint8_t* src, uint8_t* key, uint8_t length)
+{
+    aes_key_patch(key);
+    aes_decrypt(dst, key);
+}
+
+void instr_inc(uint8_t* dst, uint8_t* src, uint8_t* key, uint8_t length)
+{
+    uint8_t* end = &dst[15];
+    while (end >= dst)
+    {
+        if ((++(*end)) != 0) break;
+        end--;
+    }
+    #if 0
+    int8_t i;
+    for (i = 15; i >= 0; i--)
+        if(++dst[i] != 0)
+            break;
+    #endif
+}
+
+void instr_copy(uint8_t* dst, uint8_t* src, uint8_t* key, uint8_t length)
+{
+    memcpy(dst, src, length);
+}
+
+
+void instr_xor(uint8_t* dst, uint8_t* src, uint8_t* key, uint8_t length)
+{
+    uint8_t* end = &dst[length];
+    while (dst < end)
+    {
+        *dst ^= *src;
+        src++;
+        dst++;
+    }
+}
+
+void block_mode(uint8_t mode_address, uint8_t* input, uint8_t* output, uint8_t* key, uint8_t* iv, uint8_t* temp, uint16_t length)
+{
+    uint8_t* spaces[4] = { input, output };
+    while (length)
+    {
+        uint8_t start = temp[0];
+        uint8_t left = 16 - start;
+        uint8_t part = (length < left) ? length : left;
+        spaces[2] = &iv[start];
+        spaces[3] = &temp[start];
+        uint8_t pc = mode_address & 0x3F;
+        if (start > 0) pc += mode_address >> 6;
+        block_vm(pc, spaces, key, part);
+        length -= part;
+        spaces[0] += part;
+        spaces[1] += part;
+        temp[0] = 16 - part - start;
+    }
+}
+
+void block_vm(uint8_t pc, uint8_t* spaces[4], uint8_t* key, uint8_t length)
+{
+    while (1)
+    {
+        uint8_t instr = prog[pc++];
+        if (instr == INSTR_RET) break;
+        funcs[instr >> 4](spaces[(instr >> 2) & 3], spaces[instr & 3], key, length);
+    }
+}
+
+```
