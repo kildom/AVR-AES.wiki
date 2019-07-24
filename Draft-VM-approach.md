@@ -466,4 +466,50 @@ void block_vm(uint8_t pc, uint8_t* spaces[4], uint8_t* key, uint8_t length)
     }
 }
 
+//OR
+
+
+static void instr_all(uint8_t* dst, uint8_t* src, uint8_t length, uint8_t op)
+{
+	int8_t i;
+	uint8_t mask = 0xFF;
+	switch (op & 0xE0)
+	{
+		case 0x00:
+			aesCipher(dst, src);
+			aesKeyRewind(src);
+			break;
+		case 0x20:
+			aesKeyPatch(src);
+			aesInvCipher(dst, src);
+			break;
+		case 0x40:
+			for (i = 15; i >= 0; i--)
+				if(++dst[i] != 0)
+					break;
+			break;
+		case 0x60:
+			mask = 0x00;
+		default:
+			while (length--)
+			{
+				*dst = (*dst & mask) ^ *src;
+				dst++;
+				src++;
+			}
+			break;
+	}
+}
+
+void block_vm2(uint8_t pc, uint8_t* spaces[5], uint8_t length)
+{
+    while (1)
+    {
+        uint8_t instr = pgm_read_byte((unsigned)prog + (pc++));
+        if (instr == INSTR_RET) break;
+        instr_all(spaces[instr & 3], spaces[(instr >> 2) & 7], length, instr);
+    }
+}
+
+
 ```
