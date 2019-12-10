@@ -466,6 +466,36 @@ void block_vm(uint8_t pc, uint8_t* spaces[4], uint8_t* key, uint8_t length)
     }
 }
 
+// Maybe this will be smaller:
+
+
+void block_mode(uint8_t mode_address, uint8_t* input, uint8_t* output, uint8_t* key, uint8_t* iv, uint8_t* temp, uint16_t length)
+{
+    uint8_t* spaces[4] = { input, output, iv, temp };
+    while (length)
+    {
+        uint8_t start = temp[0];
+        uint8_t left = 16 - start;
+        uint8_t part = (length < left) ? length : left;
+        uint8_t pc = mode_address & 0x3F;
+        if (start > 0) pc += mode_address >> 6;
+        block_vm(pc, spaces, key, start, part);
+        length -= part;
+        temp[0] = 16 - part - start;
+    }
+}
+
+void block_vm(uint8_t pc, uint8_t* spaces[4], uint8_t* key, uint8_t start, uint8_t length)
+{
+    while (1)
+    {
+        uint8_t instr = prog[pc++];
+        if (instr == INSTR_RET) break;
+        funcs[instr >> 4](spaces[(instr >> 2) & 3] + start, spaces[instr & 3] + start, key, length);
+    }
+}
+
+
 //OR
 
 
