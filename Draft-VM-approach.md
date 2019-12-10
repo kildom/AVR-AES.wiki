@@ -373,6 +373,23 @@ CTR_ENC_NO_RESUME:
     AES cipher
     XOR plain > cipher
 
+XTS_ENC (for the future, must be sorounded by higher level function):
+    ---
+    temp = plain
+    temp ^= iv
+    AES temp
+    temp ^= iv
+    cipher = temp
+in hihger level:
+    MULALPHA(iv)
+    switch ending with beginning of previous block
+    copy remaining bytes from 'temp'
+
+XTS_DEC:
+    ---
+    ???
+
+
 SPACES:
     plain
     cipher
