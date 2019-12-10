@@ -321,51 +321,52 @@ The same approach for block modes:
 ```
 /*
 
+                            alternate nonation
+
 ECB_ENC:
-    COPY plain > cipher
-    AES cipher
+    COPY plain > cipher     cipher = plain
+    AES cipher              AES cipher
 
 ECB_DEC:
-    COPY cipher > plain
-    INVAES plain
+    COPY cipher > plain     plain = cipher
+    INVAES plain            INVAES plain
 
 CBC_ENC:
-    XOR plain > iv
-    AES iv
-    COPY iv > cipher
+    XOR plain > iv          iv ^= plain
+    AES iv                  AES iv
+    COPY iv > cipher        cipher = iv
 
 CFB_ENC:
-    AES iv
-    RESUME_POINT
-    XOR plain > iv
-    COPY iv > cipher
+    AES iv                  AES iv
+    RESUME_POINT            ---
+    XOR plain > iv          iv ^= plain
+    COPY iv > cipher        cipher = iv
 
 CFB_DEC:
-    AES iv
-    RESUME_POINT
-    XOR cipher > iv
-    COPY iv > plain
+    AES iv                  AES iv
+                            temp = iv
+                            ---
+                            iv = cipher
+                            plain = temp
+                            plain ^= iv
 
+OFB_DEC:
 OFB_ENC:
     AES iv
     RESUME_POINT
     COPY iv > cipher
     XOR plain > cipher
 
-OFB_DEC:
-    AES iv
-    RESUME_POINT
-    COPY iv > plain
-    XOR cipher > plain
-
+CTR_DEC:
 CTR_ENC:
-    COPY iv > temp
-    INC iv
-    AES temp
-    RESUME_POINT
-    COPY temp > cipher
-    XOR plain > cipher
+    COPY iv > temp         temp = iv
+    INC iv                 iv++
+    AES temp               AES temp
+    RESUME_POINT           ---
+    COPY temp > cipher     cipher = temp
+    XOR plain > cipher     cipher ^= plain
 
+CTR_DEC_NO_RESUME:
 CTR_ENC_NO_RESUME:
     COPY iv > cipher
     INC iv
@@ -469,9 +470,19 @@ void block_vm(uint8_t pc, uint8_t* spaces[4], uint8_t* key, uint8_t length)
 // Maybe this will be smaller:
 
 
+static inline void block_vm(uint8_t pc, uint8_t* spaces[4], uint8_t* key, uint8_t start, uint8_t length)
+{
+    while (1)
+    {
+        uint8_t instr = prog[pc++];
+        if (instr == INSTR_RET) break;
+        funcs[instr >> 4](spaces[(instr >> 2) & 3] + start, spaces[instr & 3] + start, key, length);
+    }
+}
+
 void block_mode(uint8_t mode_address, uint8_t* input, uint8_t* output, uint8_t* key, uint8_t* iv, uint8_t* temp, uint16_t length)
 {
-    uint8_t* spaces[4] = { input, output, iv, temp };
+    uint8_t* spaces[5] = { input, output, iv, temp, key };
     while (length)
     {
         uint8_t start = temp[0];
@@ -485,42 +496,33 @@ void block_mode(uint8_t mode_address, uint8_t* input, uint8_t* output, uint8_t* 
     }
 }
 
-void block_vm(uint8_t pc, uint8_t* spaces[4], uint8_t* key, uint8_t start, uint8_t length)
-{
-    while (1)
-    {
-        uint8_t instr = prog[pc++];
-        if (instr == INSTR_RET) break;
-        funcs[instr >> 4](spaces[(instr >> 2) & 3] + start, spaces[instr & 3] + start, key, length);
-    }
-}
 
 
 //OR
 
 
-static void instr_all(uint8_t* dst, uint8_t* src, uint8_t length, uint8_t op)
+static inline void instr_all(uint8_t* dst, uint8_t* src, uint8_t length, uint8_t op)
 {
 	int8_t i;
 	uint8_t mask = 0xFF;
 	switch (op & 0xE0)
 	{
-		case 0x00:
+		case 0x00: // AES\s+(iv|input|output|temp)
 			aesCipher(dst, src);
 			aesKeyRewind(src);
 			break;
-		case 0x20:
+		case 0x20: // INVAES\s+(iv|input|output|temp)
 			aesKeyPatch(src);
 			aesInvCipher(dst, src);
 			break;
-		case 0x40:
+		case 0x40: // (iv|input|output|temp)\s*++
 			for (i = 15; i >= 0; i--)
 				if(++dst[i] != 0)
 					break;
 			break;
-		case 0x60:
+		case 0x60: // (iv|input|output|temp)\s*=\s*(iv|input|output|temp)
 			mask = 0x00;
-		default:
+		default: // (iv|input|output|temp)\s*\^=\s*(iv|input|output|temp)
 			while (length--)
 			{
 				*dst = (*dst & mask) ^ *src;
@@ -531,7 +533,7 @@ static void instr_all(uint8_t* dst, uint8_t* src, uint8_t length, uint8_t op)
 	}
 }
 
-void block_vm2(uint8_t pc, uint8_t* spaces[5], uint8_t length)
+static inline void block_vm2(uint8_t pc, uint8_t* spaces[5], uint8_t length)
 {
     while (1)
     {
