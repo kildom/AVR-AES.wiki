@@ -62,12 +62,14 @@ mod_mul:
 
 mod_mul:
     zero res
-    forbytes b:
+    forbytes_begin  // push two bytes: 0 index and undefined byte to stack
+    forbytes_update b, endloop // increment index on stack, update byte on stack with new one, if no more, jump to label
         mulbyte+1 tmp = a * byte
         add+1 res = res + tmp
         divmod+1 tmp = res / mod, res = res % mod
         mulbyte+1 a = a * 256
         divmod+1 tmp = a / mod, a = a % mod
+    endloop
 
 mul+1:
     zero+1 res
@@ -127,12 +129,13 @@ sub       r = a - b
 add       r = a + b
 divmod    v = a / b, r = a % b, tmp
 mulbyte   r = a * ?
-gotoif    bit, not
+gotoif    bit, not, location
 ret       remove_stack_elements
 call      location, copy_stack_1, copy_stack_2, ...
 swap      a, b
-set       r = byte value
-forbytes  a
+set       r = value
+forbytes_begin
+forbytes_update  a, location
 
 ```
 
