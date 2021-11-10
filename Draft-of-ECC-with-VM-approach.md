@@ -121,6 +121,19 @@ point_add: px py qx qy => rx ry
     mod_sub ry = px - rx
     mod_mul ry = m * ry
     mod_sub ry = ry - py
+
+
+sub       r = a - b
+add       r = a + b
+divmod    v = a / b, r = a % b, tmp
+mulbyte   r = a * ?
+gotoif    bit, not
+ret       remove_stack_elements
+call      location, copy_stack_1, copy_stack_2, ...
+swap      a, b
+set       r = byte value
+forbytes  a
+
 ```
 
 Nice example: https://github.com/alexmgr/tinyec/blob/master/tinyec/ec.py
