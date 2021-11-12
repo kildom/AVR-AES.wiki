@@ -137,6 +137,144 @@ set       r = value
 forbytes_begin
 forbytes_update  a, location
 
+
+
+r7 - flags
+S
+T
+U - stack
+V - unchange by vm
+W - unchange by vm
+X - unchange by vm
+Y - unchange by vm
+Z - location
+
+next_instr:
+# TODO: push and pop needed registers before going into instruction
+LPM r2, Z+
+# TODO: SKIP IF not needed
+LPM r3, Z+
+# TODO: do not restore Z for jump instructions
+
+:bit tree 0000 xxxx    params (2)
+MOVW V, X
+MOVW W, Y
+CALL load_ptr
+MOVW Y, Z
+SWAP r3
+CALL load_ptr
+MOVW X, Z
+BR next_instr
+
+:bit tree 0001 xxxx     sub (1)
+CALL load_ptr
+... SUB
+BR next_instr
+
+:bit tree 0010 xxxx     add (1)
+CALL load_ptr
+... ADD
+BR next_instr
+
+:bit tree 0011 xxxx     divmod (1)
+CALL load_ptr
+... DIVMOD
+BR next_instr
+
+:bit tree 0011 xxxx     mulbyte (1)
+CALL load_ptr
+... MULBYTE
+BR next_instr
+
+:bit tree 010x xxxx     set0/1 (1)
+CALL load_ptr
+... SET 0/1
+BR next_instr
+
+:bit tree 0110 xxxx     forbytes_update (2)
+CALL load_ptr
+... forbytes_update
+BR next_instr
+
+:bit tree 011x
+
+:bit tree 1111 xxxx     ret (1)
+AND r2, 0x0F
+ADD U.lo, r2
+ADDC U.hi, __zero__
+MOVW X, U
+LD Z.lo, X+
+LD Z.hi, X+
+BR next_instr
+
+:bit tree 0110 xxxx     forbytes_begin (1)
+MOVW X, U
+ST -X, __zero__
+ST -X, __zero__
+MOVW U, X
+BR next_instr
+
+:bit tree 0110 xxxx     swap (2)
+CALL load_ptrptr
+MOV X, Z
+SWAP r3
+CALL load_ptrptr
+LD r2, Z
+LD r3, Z+1
+LD r4, X
+LD r5, X+1
+ST Z+, r4
+ST Z+, r5
+ST X+, r2
+ST X+, r3
+BR next_instr
+
+
+:bit tree 011x xxxx     gotoif (2)
+MOV r4, r7
+SKIP r2, bit 4 clr
+NEG r4
+AND r4, r2
+AND r4, 0x0F
+CMP r4, __zero__
+BREQ next_instr
+MOV r4, __zero__
+SKIP r3, bit 7 clr
+NEG r4
+ADD Z.lo, r3
+ADDC Z.hi, r4
+BR next_instr
+
+:bit tree 1111 xxxx     call (2+)
+AND r2, 0x0F   # TODO: if opcode will be 0000 xxxx this line may be removed
+loop_begin:
+LD r4, Z+
+CALL push_param
+SWAP r4
+CALL push_param
+SUBI r2, 1
+BR_IF_NOT_OVERFLOW loop_begin
+MOV r4, __zero__
+SKIP r3, bit 7 clr
+NEG r4
+ADD Z.lo, r3
+ADDC Z.hi, r4
+BR next_instr
+
+-params
+-sub       r = a - b
+-add       r = a + b
+-divmod    v = a / b, r = a % b, tmp
+-mulbyte   r = a * ?
+-gotoif    bit, not, location
+-ret       remove_stack_elements
+-call      location, copy_stack_1, copy_stack_2, ...
+-swap      a, b
+-set       r = value
+-forbytes_begin
+-forbytes_update  a, location
+
+
 ```
 
 Nice example: https://github.com/alexmgr/tinyec/blob/master/tinyec/ec.py
