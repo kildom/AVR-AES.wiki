@@ -64,9 +64,12 @@ mod_mul:
     zero res
     forbytes_begin  // push two bytes: 0 index and undefined byte to stack
     forbytes_update b, endloop // increment index on stack, update byte on stack with new one, if no more, jump to label
+    // OR maybe set flag and do jump with "if .. goto"
         mulbyte+1 tmp = a * byte
         add+1 res = res + tmp
-        divmod+1 tmp = res / mod, res = res % mod
+        divmod+1 tmp = res / mod, res = res % mod // mod value has many `1` on the beginning, so mod will be subtracted only once here during modulo
+                                                  // (this should be confirmed)
+                                                  // with this knowledge, we first calculated maximum `shift left` of mod and stop when subtraction was successful
         mulbyte+1 a = a * 256
         divmod+1 tmp = a / mod, a = a % mod
     endloop
@@ -123,6 +126,21 @@ point_add: px py qx qy => rx ry
     mod_sub ry = px - rx
     mod_mul ry = m * ry
     mod_sub ry = ry - py
+
+divmod: v = a / b, r = a % b, tmp
+    set v = 0
+    set r = a
+    div_shift_init b = b << N
+    loop_begin:
+        sub+1 tmp = r - b
+        if not carry:
+            swap tmp, r
+        div_set_res_bit v[...] = !carry, carry = last bit
+        if carry:
+            ret
+        div_shift_bit b = b >> 1
+        goto loop_begin
+    
 
 
 sub       r = a - b
